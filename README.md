@@ -74,6 +74,6 @@ Need a hosted workspace that stays on when your laptop is closed? Use [PilotryAI
 
 ## License
 
-PilotryAI Self-Host is free software under the [GNU Affero General Public License v3.0](LICENSE). Copyright Reed & Reed Ventures LLC.
+PilotryAI Self-Host is free software under the [GNU Affero General Public License v3.0](LICENSE). Copyright (C) 2026 Reed & Reed Ventures LLC.
 
 Hosted PilotryAI Cloud: [https://pilotryai.com](https://pilotryai.com)
