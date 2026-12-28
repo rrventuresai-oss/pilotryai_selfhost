@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PilotryAI — Always-On AI HQ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="mobile-topbar">
+      <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Open menu" aria-expanded="false" aria-controls="appSidebar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+      <div class="mobile-topbar-brand">
+        <span class="mobile-topbar-logo">PA</span>
+        <span class="mobile-topbar-title" id="mobileActiveBiz">PilotryAI</span>
+      </div>
+      <span class="mobile-activity-pill hidden" id="mobileActivityPill" role="status" aria-live="polite">Thinking…</span>
+      <span class="mobile-status-indicator" aria-label="Agent status">
+        <span class="dot" id="mobileStatusDot"></span>
+      </span>
+    </header>
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+    <aside class="sidebar" id="appSidebar">
+      <div class="brand">
+        <div class="brand-logo">PA</div>
+        <div>
+          <div class="brand-title">PilotryAI</div>
+          <div class="brand-sub">Always-On AI Agent</div>
+        </div>
+        <button type="button" class="sidebar-close-btn" id="sidebarCloseBtn" aria-label="Close menu">&times;</button>
+      </div>
+
+      <div class="biz-switcher">
+        <div class="biz-switcher-label">Active Business</div>
+        <div class="biz-switcher-row">
+          <select id="businessSwitcher" class="select-sm" title="Switch active business"></select>
+          <button class="btn btn-secondary btn-sm biz-add-btn" id="openAddBizModalBtn" title="Add another business">+</button>
+        </div>
+      </div>
+
+      <div class="status-pill" id="liveStatusPill">
+        <span class="dot" id="liveStatusDot"></span>
+        <span id="liveStatusText">Connecting...</span>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-view="chat">Chat</button>
+        <button class="nav-btn" data-view="hq">Business HQ</button>
+        <button class="nav-btn" data-view="always-on">Always-On &amp; Schedule</button>
+        <button class="nav-btn" data-view="providers">AI Brains</button>
+        <button class="nav-btn" data-view="extensions" id="extensionsNavBtn">Self-Improvement</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-secondary btn-sm full-width" id="toggleAlwaysOnBtn">Pause Always-On</button>
+        <button class="btn btn-ghost btn-sm full-width" id="restartBtn">Restart Agent</button>
+        <div class="sidebar-meta" id="sidebarMeta">Loading...</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <!-- CHAT VIEW -->
+      <section class="view active" id="view-chat">
+        <header class="view-header">
+          <div>
+            <h1 id="chatHeading">Chat with PilotryAI</h1>
+            <p class="subtitle">Talk in plain English. Switch businesses anytime from the sidebar — chats, missions, schedules, and memories stay cleanly organized per business.</p>
+          </div>
+          <div class="header-actions">
+            <select id="conversationSelect" class="select-sm"></select>
+            <button class="btn btn-secondary btn-sm" id="newChatBtn">New Chat</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="filesToggleBtn" aria-expanded="false" aria-controls="filesPanel">Files</button>
+          </div>
+        </header>
+
+        <div class="chat-messages" id="chatMessages"></div>
+        <div class="live-step-bar hidden" id="liveStepBar">Working...</div>
+
+        <form class="chat-composer" id="chatForm">
+          <div class="attach-list" id="attachList"></div>
+          <div class="attach-note hidden" id="attachNote" role="status"></div>
+          <div class="composer-row">
+            <textarea id="chatInput" rows="2" placeholder="Tell me what to work on... (Enter to send, Shift+Enter for new line)"></textarea>
+          </div>
+          <div class="composer-footer">
+            <div class="composer-controls">
+              <button type="button" class="btn btn-secondary btn-sm" id="attachBtn" title="Attach a text file for chat, or any file to keep in Files. You can also drag files here.">Attach files</button>
+              <input type="file" id="attachInput" multiple hidden />
+              <button type="button" class="btn btn-secondary btn-sm dictate-btn" id="dictateBtn" title="Click to talk instead of typing" aria-pressed="false">
+                <span class="mic-dot" aria-hidden="true"></span>
+                <span id="dictateLabel">Dictate</span>
+              </button>
+              <label class="inline-label">AI Brain:
+                <select id="providerSelect" class="select-sm">
+                  <option value="auto">Auto (Smart Fallback)</option>
+                  <option value="claude-cli">Claude Subscription</option>
+                  <option value="codex-cli">Codex Subscription</option>
+                  <option value="openai-api">OpenAI API</option>
+                </select>
+              </label>
+              <label class="inline-label">Task Type:
+                <select id="taskTypeSelect" class="select-sm">
+                  <option value="general">General</option>
+                  <option value="coding">Coding</option>
+                  <option value="operations">Business Ops</option>
+                  <option value="selfImprove" data-desktop-only>Self-Improvement</option>
+                </select>
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary" id="sendChatBtn">Send</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- BUSINESS HQ VIEW -->
+      <section class="view" id="view-hq">
+        <header class="view-header">
+          <div>
+            <h1 id="hqHeading">Business HQ</h1>
+            <p class="subtitle">Configure where this business's folders live, its mission, and the coding or operations missions to drive forward.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-danger btn-sm hidden" id="deleteBizBtn">Delete Business</button>
+          </div>
+        </header>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2>Project Folders &amp; Mission</h2>
+            <form id="hqForm" class="form-stack">
+              <label>Business / App Name
+                <input type="text" id="hqName" placeholder="e.g. Northstar Co" />
+              </label>
+              <label>Plain-English Mission
+                <textarea id="hqMission" rows="3"></textarea>
+              </label>
+              <label>Project Folder Paths (one per line)
+                <textarea id="hqWorkspaces" rows="3" placeholder="C:\Users\You\Projects\my-business"></textarea>
+              </label>
+              <label>Extra Notes / Guardrails
+                <textarea id="hqNotes" rows="3" placeholder="Tone of voice, customer priorities, tech stack notes..."></textarea>
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Save HQ Settings</button>
+                <span class="save-msg" id="hqSaveMsg"></span>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <h2>Add a Mission</h2>
+            <form id="missionForm" class="form-stack">
+              <label>Mission Title
+                <input type="text" id="missionTitle" required placeholder="e.g. Polish onboarding emails" />
+              </label>
+              <label>Details
+                <textarea id="missionDesc" rows="2" placeholder="Describe the outcome in plain English"></textarea>
+              </label>
+              <div class="row-2">
+                <label>Area
+                  <select id="missionArea">
+                    <option value="both">Both Code &amp; Ops</option>
+                    <option value="coding">Software / Coding</option>
+                    <option value="operations">Business Ops</option>
+                    <option value="self-improve" data-desktop-only>Self-Improvement</option>
+                  </select>
+                </label>
+                <label>Priority
+                  <select id="missionPriority">
+                    <option value="normal">Normal</option>
+                    <option value="high">High</option>
+                    <option value="low">Low</option>
+                  </select>
+                </label>
+              </div>
+              <button type="submit" class="btn btn-primary">Add Mission</button>
+            </form>
+
+            <h3 class="mt-20">Active &amp; Completed Missions</h3>
+            <div id="missionsList" class="item-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ALWAYS-ON & SCHEDULE VIEW -->
+      <section class="view" id="view-always-on">
+        <header class="view-header">
+          <div>
+            <h1>Always-On &amp; Schedule</h1>
+            <p class="subtitle">Monitor background activity and manage recurring autonomous jobs.</p>
+          </div>
+          <div class="header-actions">
+            <select id="activityScopeSelect" class="select-sm" title="Filter activity feed">
+              <option value="active">Active Business</option>
+              <option value="all">All Businesses</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" id="refreshActivityBtn">Refresh</button>
+          </div>
+        </header>
+
+        <div class="grid-2">
+          <div class="card">
+            <h2 id="jobFormHeading">Create a Recurring Job</h2>
+            <form id="jobForm" class="form-stack">
+              <label>Job Name
+                <input type="text" id="jobName" required placeholder="e.g. Morning Business Brief" />
+              </label>
+              <label>What should the agent do?
+                <textarea id="jobPrompt" rows="3" required placeholder="Write a plain-English check of open missions and suggest today's top priority."></textarea>
+              </label>
+              <div class="row-2">
+                <div class="field">
+                  <span id="jobEveryLabel">Repeat Every</span>
+                  <div class="field-row">
+                    <input type="number" id="jobEvery" min="1" max="1000" step="1" value="1" required aria-labelledby="jobEveryLabel" />
+                    <select id="jobUnit" aria-label="Repeat by">
+                      <option value="minutes">Minutes</option>
+                      <option value="hours">Hours</option>
+                      <option value="days" selected>Days</option>
+                      <option value="weeks">Weeks</option>
+                      <option value="months">Months</option>
+                    </select>
+                  </div>
+                </div>
+                <label>Starting
+                  <input type="date" id="jobStart" required />
+                </label>
+              </div>
+
+              <div class="field" id="jobMonthField">
+                <span>On</span>
+                <select id="jobMonthMode" aria-label="Choose days of the month or a weekday">
+                  <option value="days">Days of the month</option>
+                  <option value="weekday">A weekday, like the first Monday</option>
+                </select>
+                <div id="jobMonthDays" class="chip-list" role="group" aria-label="Days of the month"></div>
+                <div id="jobMonthWeekday" class="field-row">
+                  <select id="jobNth" aria-label="Which one in the month">
+                    <option value="1">First</option>
+                    <option value="2">Second</option>
+                    <option value="3">Third</option>
+                    <option value="4">Fourth</option>
+                    <option value="last">Last</option>
+                  </select>
+                  <select id="jobNthDay" aria-label="Weekday"></select>
+                </div>
+              </div>
+
+              <div class="field" id="jobWeekdayField">
+                <span id="jobWeekdayLabel">On These Days</span>
+                <div id="jobWeekdays" class="chip-list" role="group" aria-labelledby="jobWeekdayLabel"></div>
+              </div>
+
+              <div class="field" id="jobTimesField">
+                <span id="jobTimesLabel">At</span>
+                <div id="jobTimes" class="time-list" role="group" aria-labelledby="jobTimesLabel"></div>
+                <button type="button" class="btn btn-secondary btn-sm" id="addJobTimeBtn">+ Add another time</button>
+              </div>
+
+              <div class="field" id="jobHoursField">
+                <label class="inline-label"><input type="checkbox" id="jobLimitHours" /> Only between certain hours</label>
+                <div class="field-row" id="jobHoursRow">
+                  <input type="time" id="jobFrom" value="08:00" aria-label="From" />
+                  <span>to</span>
+                  <input type="time" id="jobTo" value="17:00" aria-label="To" />
+                </div>
+              </div>
+
+              <label>Task Type
+                <select id="jobTaskType">
+                  <option value="operations">Business Ops</option>
+                  <option value="coding">Coding</option>
+                  <option value="selfImprove">Self-Improvement</option>
+                </select>
+              </label>
+              <div id="jobError" class="form-error" role="alert" hidden></div>
+              <div class="field-row">
+                <button type="submit" class="btn btn-primary" id="jobSubmitBtn">Add Scheduled Job</button>
+                <button type="button" class="btn btn-secondary" id="jobCancelBtn" hidden>Cancel</button>
+              </div>
+            </form>
+
+            <h3 class="mt-20">Scheduled Jobs (Active Business)</h3>
+            <div id="jobsList" class="item-list"></div>
+
+            <h3 class="mt-20" data-desktop-only>Claude Scheduled Tasks (All Businesses)</h3>
+            <div id="claudeTasksMeta" class="item-sub" data-desktop-only></div>
+            <div id="claudeTasksList" class="item-list" data-desktop-only></div>
+          </div>
+
+          <div class="card">
+            <h2>Live Activity Feed</h2>
+            <div id="activityList" class="activity-feed"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI BRAINS (PROVIDERS) VIEW -->
+      <section class="view" id="view-providers">
+        <header class="view-header">
+          <div>
+            <h1>AI Brains &amp; Keys <span class="badge badge-info">Shared Across All Businesses</span></h1>
+            <p class="subtitle" id="providersSubtitle">Connect any AI API key — OpenAI, Anthropic Claude, DeepSeek, Zhipu GLM, Google Gemini, OpenRouter, or any OpenAI-compatible provider — once for every business.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-secondary btn-sm" id="refreshHealthBtn">Re-check All</button>
+          </div>
+        </header>
+
+        <div id="providerCards" class="provider-grid"></div>
+
+        <div class="grid-2 mt-20">
+          <details class="card byok-details" id="byokDetails" open>
+            <summary>Bring Your Own API Key <span class="muted">(Optional — OpenAI, Claude, DeepSeek, GLM, Gemini, OpenRouter)</span></summary>
+            <p class="muted mt-12">Keys are stored securely in your workspace's <code>secrets.json</code> (never shown in full again after saving). Add as many brains as you like.</p>
+            <form id="secretForm" class="form-stack">
+              <label>Provider
+                <select id="keyProviderSelect">
+                  <option value="openai-api">OpenAI (GPT-4.1 / GPT-4o)</option>
+                  <option value="anthropic-api">Anthropic Claude (Sonnet / Haiku)</option>
+                  <option value="deepseek-api">DeepSeek (Flash / Pro)</option>
+                  <option value="glm-api">Zhipu GLM (GLM-5 / GLM-4)</option>
+                  <option value="gemini-api">Google Gemini (Flash / Pro)</option>
+                  <option value="custom-api">OpenRouter / Custom Compatible API</option>
+                </select>
+              </label>
+              <div id="selectedKeyStatus" class="hint-box">Checking...</div>
+              <a id="providerKeyHelpLink" class="key-help-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Where do I get a key? Get an OpenAI key →</a>
+              <label id="customLabelWrap" class="hidden">Custom Display Name
+                <input type="text" id="customProviderLabelInput" placeholder="e.g. OpenRouter, Groq, Together" />
+              </label>
+              <label>API Key
+                <input type="password" id="providerApiKeyInput" placeholder="Paste your API key (leave blank to only update model/URL)" autocomplete="off" />
+              </label>
+              <label>Model Name
+                <input type="text" id="providerModelInput" placeholder="e.g. gpt-6-luna" />
+              </label>
+              <label id="providerBaseUrlWrap" class="hidden">API Base URL
+                <input type="url" id="providerBaseUrlInput" placeholder="https://api.example.com/v1" />
+              </label>
+              <div class="form-actions" style="flex-wrap:wrap;">
+                <button type="submit" class="btn btn-primary">Save &amp; Connect</button>
+                <button type="button" class="btn btn-ghost" id="removeKeyBtn">Remove Key</button>
+                <span class="save-msg" id="secretSaveMsg"></span>
+              </div>
+            </form>
+          </details>
+
+          <div class="card" id="subscriptionsCard">
+            <h2>Subscriptions (Claude Pro/Max &amp; Codex Plus/Pro)</h2>
+            <div id="subscriptionsGuide" class="form-stack">
+              <div class="hint-box">
+                Uses your local Claude and Codex CLI subscriptions directly, with no API charges. You can also paste any API key on the left.
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="telegramCard">
+            <h2 id="telegramHeading">Telegram</h2>
+            <p class="muted">Text PilotryAI from your phone anytime. In Telegram, message <strong>@BotFather</strong>, send <code>/newbot</code>, and paste the token here. Your token is stored privately in your workspace.</p>
+            <form id="telegramForm" class="form-stack">
+              <div id="telegramStatus" class="hint-box">Checking...</div>
+              <label>Bot Token
+                <input type="password" id="telegramTokenInput" autocomplete="off" required />
+              </label>
+              <label>Your Telegram User ID (numbers only; message @userinfobot in Telegram to get it)
+                <input type="text" id="telegramUserIdInput" inputmode="numeric" autocomplete="off" required />
+              </label>
+              <div class="form-actions">
+                <button type="submit" class="btn btn-primary">Connect Telegram</button>
+                <button type="button" class="btn btn-ghost" id="telegramDisconnectBtn">Disconnect</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <details class="card advanced-settings-details mt-20">
+          <summary>Advanced Routing &amp; Priority <span class="muted">(Optional — most users don't need to touch this)</span></summary>
+          <div class="info-callout mt-12">
+            Leave these defaults alone unless you specifically want a custom fallback order. PilotryAI automatically uses whichever AI brains you've connected.
+          </div>
+          <form id="providerSettingsForm" class="form-stack mt-12">
+            <label>Default Fallback Order (comma-separated)
+              <input type="text" id="defaultOrderInput" placeholder="anthropic-api, deepseek-api, glm-api, gemini-api, custom-api, openai-api" />
+            </label>
+            <div class="row-2" id="desktopModelsRow">
+              <label>Claude CLI Model (Desktop only)
+                <input type="text" id="claudeModelInput" placeholder="leave blank for default" />
+              </label>
+              <label>Codex CLI Model (Desktop only)
+                <input type="text" id="codexModelInput" placeholder="leave blank for default" />
+              </label>
+            </div>
+            <label>OpenAI API Model
+              <input type="text" id="openaiModelInput" placeholder="gpt-6-luna" />
+            </label>
+            <label class="checkbox-row" id="autonomousToggleRow">
+              <input type="checkbox" id="autonomousToggle" />
+              <span>Allow fully autonomous self-improvement &amp; core upgrades (with automatic git rollback if tests fail)</span>
+            </label>
+            <div class="form-actions">
+              <button type="submit" class="btn btn-primary">Save Advanced Settings</button>
+              <span class="save-msg" id="providerSaveMsg"></span>
+            </div>
+          </form>
+        </details>
+      </section>
+
+      <!-- SELF-IMPROVEMENT & EXTENSIONS VIEW -->
+      <section class="view" id="view-extensions">
+        <header class="view-header">
+          <div>
+            <h1 id="extensionsTitle">Self-Improvement, Plugins &amp; MCP</h1>
+            <p class="subtitle" id="extensionsSubtitle">Plugins, MCP connections, and core upgrades are shared across all businesses so every venture benefits together. Memories stay scoped per business.</p>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-primary btn-sm" id="runReflectBtn" data-desktop-only>Run Self-Improvement Cycle Now</button>
+            <button class="btn btn-secondary btn-sm" id="reloadPluginsBtn" data-desktop-only>Reload Plugins</button>
+          </div>
+        </header>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-head">
+              <h2 id="pluginsHeading">Shared Plugins</h2>
+              <button class="btn btn-secondary btn-sm" id="openPluginModalBtn" data-desktop-only>+ New Plugin</button>
+            </div>
+            <div id="pluginsList" class="item-list"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 id="mcpHeading">Shared MCP Tool Connections</h2>
+              <button class="btn btn-secondary btn-sm" id="openMcpModalBtn">+ Add MCP Server</button>
+            </div>
+            <div id="mcpList" class="item-list"></div>
+          </div>
+        </div>
+
+        <div class="grid-2 mt-20">
+          <div class="card" data-desktop-only>
+            <h2>Self-Upgrade Journal &amp; Safety Checkpoints</h2>
+            <div id="upgradesList" class="item-list"></div>
+          </div>
+
+          <div class="card">
+            <h2 id="memoryHeading">Business Memory</h2>
+            <form id="memoryForm" class="inline-add-form">
+              <input type="text" id="memoryInput" placeholder="Teach it a fact or preference..." />
+              <select id="memoryScopeSelect" class="select-sm" title="Memory scope">
+                <option value="business">This Business</option>
+                <option value="global" data-desktop-only>All Businesses</option>
+              </select>
+              <button type="submit" class="btn btn-secondary btn-sm">Remember</button>
+            </form>
+            <div id="memoryList" class="item-list mt-12"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="files-backdrop" id="filesBackdrop" aria-hidden="true"></div>
+    <aside class="files-panel" id="filesPanel" aria-labelledby="filesHeading">
+      <div class="files-head">
+        <h2 id="filesHeading">Files</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="filesCloseBtn" aria-label="Close files">&times;</button>
+      </div>
+      <div class="files-actions">
+        <button type="button" class="btn btn-primary btn-sm" id="filesUploadBtn" title="You can also drag files here">Upload</button>
+        <input type="file" id="filesUploadInput" multiple hidden />
+        <button type="button" class="btn btn-secondary btn-sm" id="newFolderBtn" aria-expanded="false" aria-controls="newFolderForm">New Folder</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="filesRefreshBtn">Refresh</button>
+      </div>
+      <div class="files-note hidden" id="filesNote" role="status"></div>
+      <select id="filesFolderSelect" class="select-sm hidden" aria-label="Project folder"></select>
+      <form class="new-folder-form hidden" id="newFolderForm">
+        <input type="text" id="newFolderName" maxlength="100" placeholder="Folder name" aria-label="Folder name" autocomplete="off" />
+        <button type="submit" class="btn btn-primary btn-sm">Create</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="newFolderCancelBtn">Cancel</button>
+        <div class="form-error" id="newFolderError" role="alert" hidden></div>
+      </form>
+      <nav class="files-trail" id="filesTrail" aria-label="Current folder"></nav>
+      <div class="files-list" id="filesList" aria-live="polite"></div>
+    </aside>
+  </div>
+
+  <!-- MODAL: FILE PREVIEW -->
+  <div class="modal hidden" id="fileModal" role="dialog" aria-modal="true" aria-labelledby="fileModalTitle">
+    <div class="modal-box file-modal-box">
+      <div class="card-head">
+        <h2 id="fileModalTitle"></h2>
+        <div class="item-actions">
+          <a class="btn btn-primary btn-sm" id="fileModalDownload" download>Download</a>
+          <button type="button" class="btn btn-ghost btn-sm" data-close="fileModal">Close</button>
+        </div>
+      </div>
+      <div class="file-preview" id="fileModalBody"></div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD BUSINESS -->
+  <div class="modal hidden" id="addBizModal">
+    <div class="modal-box">
+      <div class="card-head">
+        <h2>Add a Business to PilotryAI</h2>
+        <button class="btn btn-ghost btn-sm" data-close="addBizModal">Close</button>
+      </div>
+      <form id="addBizForm" class="form-stack">
+        <label>Business / Project Name
+          <input type="text" id="newBizName" required placeholder="e.g. Acme Labs" />
+        </label>
+        <label>Plain-English Mission (optional)
+          <textarea id="newBizMission" rows="2" placeholder="What should PilotryAI focus on for this business?"></textarea>
+        </label>
+        <label>Project Folder Path (optional)
+          <input type="text" id="newBizWorkspace" placeholder="C:\Users\You\Projects\acme-labs" />
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Add &amp; Switch to Business</button>
+          <span class="save-msg" id="addBizSaveMsg"></span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: CREATE PLUGIN -->
+  <div class="modal hidden" id="pluginModal">
+    <div class="modal-box">
+      <div class="card-head">
+        <h2>Create a Shared Plugin</h2>
+        <button class="btn btn-ghost btn-sm" data-close="pluginModal">Close</button>
+      </div>
+      <form id="pluginForm" class="form-stack">
+        <label>Plugin ID (letters, numbers, dashes)
+          <input type="text" id="pluginId" required placeholder="quick-notes" />
+        </label>
+        <label>Friendly Name
+          <input type="text" id="pluginName" required placeholder="Quick Notes Helper" />
+        </label>
+        <label>Description
+          <input type="text" id="pluginDesc" placeholder="Adds a custom helper tool" />
+        </label>
+        <label>Plugin JavaScript Code (<code>index.js</code>)
+          <textarea id="pluginCode" rows="10" class="code-input"></textarea>
+        </label>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Save &amp; Hot-Load Plugin</button>
+          <span class="save-msg" id="pluginSaveMsg"></span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD MCP SERVER -->
+  <div class="modal hidden" id="mcpModal">
+    <div class="modal-box">
+      <div class="card-head">
+        <h2>Add an MCP Server</h2>
+        <button class="btn btn-ghost btn-sm" data-close="mcpModal">Close</button>
+      </div>
+      <form id="mcpForm" class="form-stack">
+        <label>Friendly Name
+          <input type="text" id="mcpName" required placeholder="GitHub Tools" />
+        </label>
+        <label>Connection Type
+          <select id="mcpTransport">
+            <option value="stdio">Local Command (stdio)</option>
+            <option value="http">Web URL (Streamable HTTP)</option>
+          </select>
+        </label>
+        <div id="mcpStdioFields" class="form-stack">
+          <label>Command
+            <input type="text" id="mcpCommand" placeholder="npx" />
+          </label>
+          <label>Arguments (space-separated)
+            <input type="text" id="mcpArgs" placeholder="-y @modelcontextprotocol/server-filesystem C:\Projects" />
+          </label>
+        </div>
+        <div id="mcpHttpFields" class="form-stack hidden">
+          <label>Server URL
+            <input type="url" id="mcpUrl" placeholder="https://example.com/mcp" />
+          </label>
+          <label>Bearer Token (optional)
+            <input type="password" id="mcpBearerToken" placeholder='Paste token (no need to type "Bearer")' autocomplete="off" />
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Connect MCP Server</button>
+          <span class="save-msg" id="mcpSaveMsg"></span>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

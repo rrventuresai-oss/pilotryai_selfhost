@@ -1,0 +1,19 @@
+{
+  "name": "pilotryai-selfhost",
+  "version": "1.1.0",
+  "description": "Local-first AI workspace for running one or more businesses on your own machine.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "src/supervisor.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/supervisor.js",
+    "server": "node src/server.js",
+    "test": "node --test test/*.test.js",
+    "tray": "powershell -ExecutionPolicy Bypass -WindowStyle Hidden -File scripts/tray.ps1",
+    "install-startup": "powershell -ExecutionPolicy Bypass -File scripts/install-startup.ps1",
+    "uninstall-startup": "powershell -ExecutionPolicy Bypass -File scripts/uninstall-startup.ps1"
+  }
+}

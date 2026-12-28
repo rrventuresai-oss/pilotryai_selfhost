@@ -1,0 +1,17 @@
+# Secrets and personal runtime state
+data/*
+!data/.gitkeep
+drafts/
+skills/
+.claude/
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db

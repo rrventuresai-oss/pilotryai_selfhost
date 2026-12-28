@@ -1,0 +1,7 @@
+{
+  "id": "business-ops",
+  "name": "PilotryAI Starter Toolkit",
+  "description": "Built-in shared tools for inspecting any business's project folders, generating a plain-English daily brief, and saving marketing or operations drafts per business.",
+  "version": "1.1.0",
+  "enabled": true
+}
