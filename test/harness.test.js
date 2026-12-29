@@ -15,7 +15,7 @@ import { McpManager } from '../src/mcp/manager.js';
 import { SelfImproveManager } from '../src/self-improve/manager.js';
 import { ToolRegistry } from '../src/agent/tools.js';
 import { AgentEngine } from '../src/agent/engine.js';
-import { describeSchedule, isJobDue, nextRun, parseSchedule, parseTimes } from '../src/scheduler/times.js';
+import { describeSchedule, isJobDue, nextRun, parseSchedule, parseTimes, presentJob } from '../src/scheduler/times.js';
 import { createHarnessServer } from '../src/server.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -214,6 +214,166 @@ test('16. Jobs repeat by minutes, hours, days, weeks or months, and can be edite
     assert.equal(store.listJobs()[0].everyMinutes, undefined);
     assert.equal(describeSchedule(store.listJobs()[0]), 'every 2 hours');
   } finally {
+    cleanup(dir);
+  }
+});
+
+test('19. Interval jobs report the next run in the job timezone', async () => {
+  const tz = 'America/Chicago';
+  const at = (iso) => Date.parse(iso);
+  const hourly = {
+    enabled: true,
+    lastRunAt: '2026-12-27T18:00:00Z', // noon in Chicago
+    schedule: parseSchedule({ unit: 'hours', every: 1, timezone: tz, start: '2026-12-01' }),
+  };
+  assert.equal(nextRun(hourly, at('2026-12-27T18:30:00Z')), '2026-12-27 13:00');
+  assert.equal(isJobDue(hourly, at('2026-12-27T18:59:59Z')), false);
+  assert.equal(isJobDue(hourly, at('2026-12-27T19:00:00Z')), true);
+  assert.equal(presentJob(hourly).nextRun, nextRun(hourly));
+
+  const legacy = {
+    enabled: true,
+    everyMinutes: 60,
+    timezone: tz,
+    createdAt: '2026-12-01T06:00:00Z',
+    lastRunAt: '2026-12-27T18:00:00Z',
+  };
+  assert.equal(nextRun(legacy, at('2026-12-27T18:30:00Z')), '2026-12-27 13:00');
+  assert.equal(isJobDue(legacy, at('2026-12-27T18:59:59Z')), false);
+  assert.equal(isJobDue(legacy, at('2026-12-27T19:00:00Z')), true);
+
+  const neverHourly = {
+    enabled: true,
+    lastRunAt: null,
+    createdAt: '2026-12-27T18:00:00Z',
+    schedule: parseSchedule({ unit: 'hours', every: 1, timezone: tz, start: '2026-12-27' }),
+  };
+  const neverMinutes = {
+    enabled: true,
+    lastRunAt: null,
+    createdAt: '2026-12-27T18:00:00Z',
+    schedule: parseSchedule({ unit: 'minutes', every: 15, timezone: tz, start: '2026-12-27' }),
+  };
+  assert.equal(isJobDue(neverHourly, at('2026-12-27T18:30:00Z')), true);
+  assert.equal(nextRun(neverHourly, at('2026-12-27T18:30:00Z')), '2026-12-27 12:30');
+  assert.equal(isJobDue(neverMinutes, at('2026-12-27T18:30:00Z')), true);
+  assert.equal(nextRun(neverMinutes, at('2026-12-27T18:30:00Z')), '2026-12-27 12:30');
+
+  const laterStart = {
+    enabled: true,
+    lastRunAt: null,
+    schedule: parseSchedule({ unit: 'hours', every: 1, timezone: tz, start: '2026-12-29' }),
+  };
+  assert.equal(isJobDue(laterStart, at('2026-12-27T18:30:00Z')), false);
+  assert.equal(nextRun(laterStart, at('2026-12-27T18:30:00Z')), '2026-12-29 00:00');
+  assert.equal(isJobDue(laterStart, at('2026-12-29T05:59:59Z')), false);
+  assert.equal(isJobDue(laterStart, at('2026-12-29T06:00:00Z')), true);
+
+  const workHours = {
+    enabled: true,
+    lastRunAt: '2026-12-04T22:00:00Z', // Friday 4:00 PM Chicago
+    schedule: parseSchedule({
+      unit: 'hours',
+      every: 1,
+      timezone: tz,
+      start: '2026-12-01',
+      weekdays: [1, 2, 3, 4, 5],
+      from: '8am',
+      to: '5pm',
+    }),
+  };
+  assert.equal(nextRun(workHours, at('2026-12-04T22:30:00Z')), '2026-12-04 17:00');
+  assert.equal(nextRun(workHours, at('2026-12-04T23:30:00Z')), '2026-12-07 08:00');
+  assert.equal(isJobDue(workHours, at('2026-12-07T13:59:59Z')), false);
+  assert.equal(isJobDue(workHours, at('2026-12-07T14:00:00Z')), true);
+
+  const overnight = {
+    enabled: true,
+    lastRunAt: '2026-12-02T10:00:00Z', // 4:00 AM Chicago, end of the overnight window
+    schedule: parseSchedule({ unit: 'hours', every: 3, timezone: tz, start: '2026-12-01', from: '10pm', to: '4am' }),
+  };
+  assert.equal(nextRun(overnight, at('2026-12-02T12:00:00Z')), '2026-12-02 22:00');
+  assert.equal(isJobDue(overnight, at('2026-12-03T03:59:59Z')), false);
+  assert.equal(isJobDue(overnight, at('2026-12-03T04:00:00Z')), true);
+
+  assert.equal(nextRun({ ...hourly, enabled: false }, at('2026-12-27T18:30:00Z')), null);
+  assert.equal(nextRun({ ...legacy, enabled: false }, at('2026-12-27T18:30:00Z')), null);
+
+  const daily = {
+    enabled: true,
+    createdAt: '2026-12-01T06:00:00Z',
+    schedule: parseSchedule({ unit: 'days', every: 3, timezone: tz, start: '2026-12-01', times: ['8am'] }),
+  };
+  assert.equal(nextRun(daily, Date.parse('2026-12-04T08:00:00-06:00')), '2026-12-07 08:00');
+  const weekly = {
+    enabled: true,
+    createdAt: '2026-12-01T06:00:00Z',
+    schedule: parseSchedule({ unit: 'weeks', every: 2, timezone: tz, start: '2026-12-01', weekdays: ['Mon', 'Fri'], times: ['8am', '4:30pm'] }),
+  };
+  assert.equal(nextRun(weekly, Date.parse('2026-12-04T08:00:00-06:00')), '2026-12-04 16:30');
+  const monthly = {
+    enabled: true,
+    createdAt: '2026-12-01T06:00:00Z',
+    schedule: parseSchedule({ unit: 'months', timezone: tz, start: '2026-12-01', monthDays: [15], times: ['8am'] }),
+  };
+  assert.equal(nextRun(monthly, Date.parse('2026-12-15T08:00:00-06:00')), '2027-01-15 08:00');
+
+  const page = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(page, /if \(!j\.nextRun\) return 'Next run: pending'/);
+
+  const dir = makeTempDir('sc-nextrun-');
+  const app = await createHarnessServer({ dataDir: dir, disableScheduler: true, skipMcpInit: true });
+  try {
+    const addr = await app.listen(0, '127.0.0.1');
+    const base = `http://127.0.0.1:${addr.port}`;
+    const created = await (
+      await fetch(`${base}/api/schedule`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Hourly inbox',
+          prompt: 'check',
+          schedule: { unit: 'hours', every: 1, timezone: tz },
+        }),
+      })
+    ).json();
+    assert.equal(created.schedule.unit, 'hours');
+    assert.match(created.nextRun, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+
+    fs.writeFileSync(
+      path.join(dir, 'schedule.json'),
+      JSON.stringify([
+        created,
+        {
+          id: 'legacy-hourly',
+          name: 'Legacy hourly',
+          prompt: 'check',
+          everyMinutes: 60,
+          timezone: tz,
+          enabled: true,
+          createdAt: '2026-12-01T06:00:00Z',
+          lastRunAt: '2026-12-27T18:00:00Z',
+        },
+      ])
+    );
+    const listed = await (await fetch(`${base}/api/schedule`)).json();
+    const fresh = listed.jobs.find((j) => j.id === created.id);
+    const old = listed.jobs.find((j) => j.id === 'legacy-hourly');
+    assert.match(fresh.nextRun, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+    assert.equal(old.schedule.unit, 'minutes');
+    assert.equal(old.schedule.every, 60);
+    assert.match(old.nextRun, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+
+    const paused = await (
+      await fetch(`${base}/api/schedule/${created.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false }),
+      })
+    ).json();
+    assert.equal(paused.nextRun, null);
+  } finally {
+    await app.close();
     cleanup(dir);
   }
 });

@@ -1172,7 +1172,7 @@ function jobWhen(j) {
 
 function jobNextRun(j) {
   if (!j.enabled) return 'Paused';
-  if (!j.nextRun) return '';
+  if (!j.nextRun) return 'Next run: pending';
   // Already in the job's own timezone, so show it as written.
   const label = new Date(`${j.nextRun.replace(' ', 'T')}:00Z`).toLocaleString([], {
     timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit',
