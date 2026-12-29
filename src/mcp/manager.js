@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { DEFAULT_DATA_DIR, atomicWriteJson, readJsonSafe, maskSecret } from '../config.js';
 import { McpClient } from './client.js';
+import { isTelegramConnectionAttempt, isTelegramMcpServer, isTelegramMcpTool, telegramConnectionError } from '../telegram/routing.js';
 
 function sanitizeId(value) {
   return String(value || '')
@@ -59,17 +60,20 @@ export class McpManager {
     return this._configsFor(businessId).map((cfg) => {
       const client = this.clients.get(cfg.id);
       const token = this.secrets[cfg.id] || '';
+      const tools = (client?.tools || [])
+        .filter((t) => !isTelegramMcpServer(cfg) && !isTelegramMcpTool(t))
+        .map((t) => ({
+          name: t.name,
+          registeredName: `mcp__${cfg.id}__${t.name}`,
+          description: t.description || '',
+        }));
       return {
         ...cfg,
         hasBearerToken: Boolean(token),
         bearerTokenPreview: maskSecret(token),
         connected: Boolean(client?.connected),
-        toolCount: client?.tools?.length || 0,
-        tools: (client?.tools || []).map((t) => ({
-          name: t.name,
-          registeredName: `mcp__${cfg.id}__${t.name}`,
-          description: t.description || '',
-        })),
+        toolCount: tools.length,
+        tools,
         serverInfo: client?.serverInfo || null,
         error: this.errors.get(cfg.id) || null,
       };
@@ -82,6 +86,7 @@ export class McpManager {
       const client = this.clients.get(cfg.id);
       if (!client?.connected) continue;
       for (const tool of client.tools || []) {
+        if (isTelegramMcpServer(cfg) || isTelegramMcpTool(tool)) continue;
         const registeredName = `mcp__${cfg.id}__${tool.name}`;
         tools.push({
           name: registeredName,
@@ -96,6 +101,7 @@ export class McpManager {
   }
 
   async addServer(input, businessId = null) {
+    if (isTelegramConnectionAttempt(input)) throw telegramConnectionError();
     const baseId = sanitizeId(input.id || input.name);
     let id = baseId;
     if (businessId) {
@@ -212,6 +218,7 @@ export class McpManager {
   }
 
   async callTool(serverId, toolName, args = {}) {
+    if (isTelegramMcpTool({ name: toolName })) throw telegramConnectionError();
     const client = this.clients.get(serverId);
     if (!client) {
       await this.reconnectServer(serverId);
@@ -222,7 +229,7 @@ export class McpManager {
 
   async shutdown() {
     for (const client of this.clients.values()) {
-      await client.disconnect().catch(() => {});
+      await client.disconnect?.().catch(() => {});
     }
     this.clients.clear();
   }

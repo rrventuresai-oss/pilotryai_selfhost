@@ -9,6 +9,7 @@ export function buildSystemPrompt({
   mcpServers = [],
   userTimezone = null,
   isolated = false,
+  telegramStatus = null,
 }) {
   const now = new Date();
   let timeLine = `CURRENT DATE & TIME: ${now.toUTCString()} (UTC: ${now.toISOString()})`;
@@ -115,6 +116,15 @@ export function buildSystemPrompt({
     '',
     isolated ? `MCP TOOL SERVERS (${biz.name}):` : 'SHARED MCP TOOL SERVERS (ALL BUSINESSES):',
     mcpBlock,
+    '',
+    'BUILT-IN TELEGRAM:',
+    '- Telegram is a built-in PilotryAI module. It is never an MCP server, plugin, or Composio connection.',
+    '- Never search MCP, plugins, Composio, or any other outside toolkit for Telegram. Never tell the user to connect Telegram through Composio.',
+    '- When the user asks to send, check, or use Telegram, call `telegram_status` or `telegram_send`.',
+    '- If Telegram is not set up yet, tell the user to open AI Brains and use the Telegram card. Do not look for another way to connect it.',
+    telegramStatus
+      ? `- Current built-in Telegram status: connected=${Boolean(telegramStatus.connected)}, paired=${Boolean(telegramStatus.paired)}${telegramStatus.botUsername ? `, bot=@${telegramStatus.botUsername}` : ''}.`
+      : '- Current built-in Telegram status: not connected yet.',
     '',
     'DIRECT WEB BROWSING:',
     '- You CAN browse live websites and search the web directly using `browse_website` and `web_search`.',

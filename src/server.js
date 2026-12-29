@@ -172,6 +172,8 @@ export async function createHarnessServer(options = {}) {
     agentEngine,
     apiBase: options.telegramApiBase,
   });
+  toolRegistry.telegram = telegram;
+  agentEngine.telegram = telegram;
 
   // Runs only after the port is ours, so a second copy never connects tools or runs jobs.
   let ready = null;
@@ -623,6 +625,7 @@ export async function createHarnessServer(options = {}) {
     toolRegistry,
     agentEngine,
     scheduler,
+    telegram,
     async listen(port = configManager.get().port || 4789, host = configManager.get().host || '127.0.0.1') {
       const addr = await new Promise((resolve, reject) => {
         server.once('error', reject);
