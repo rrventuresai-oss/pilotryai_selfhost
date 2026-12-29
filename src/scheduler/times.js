@@ -187,18 +187,90 @@ function runsOnDay(s, day) {
   return s.monthDays.some((d) => (d === 'last' ? length : Math.min(d, length)) === dom);
 }
 
+function intervalMs(s) {
+  return s.every * (s.unit === 'hours' ? 60 : 1) * 60 * 1000;
+}
+
+function inHourWindow(s, clock) {
+  if (!s.from) return true;
+  return s.from < s.to ? clock >= s.from && clock <= s.to : clock >= s.from || clock <= s.to;
+}
+
+function intervalDayAllowed(s, date) {
+  if (date < s.start) return false;
+  if (s.weekdays && !s.weekdays.includes(weekdayOf(dayNumber(date)))) return false;
+  return true;
+}
+
+function intervalConstraintsMet(s, ms) {
+  const [today, clock] = localStamp(ms, s.timezone).split(' ');
+  return intervalDayAllowed(s, today) && inHourWindow(s, clock);
+}
+
+function lastIntervalRunMs(job) {
+  if (!job.lastRunAt) return 0;
+  const last = Date.parse(job.lastRunAt);
+  return Number.isFinite(last) ? last : NaN;
+}
+
+/** First UTC millisecond whose local stamp is at or after "YYYY-MM-DD HH:MM". */
+function msForLocalStamp(stamp, timeZone) {
+  const utcGuess = Date.parse(`${stamp.slice(0, 10)}T00:00:00Z`);
+  let lo = utcGuess - 16 * 3600000;
+  let hi = utcGuess + 40 * 3600000;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (localStamp(mid, timeZone) < stamp) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function nextLocalMidnight(date, timeZone) {
+  return msForLocalStamp(`${dateOf(dayNumber(date) + 1)} 00:00`, timeZone);
+}
+
+/** Earliest instant at or after `fromMs` when interval day, weekday and hour-window rules allow a run. */
+function nextIntervalEligibleMs(s, fromMs) {
+  let t = fromMs;
+  for (let i = 0; i < 4000; i += 1) {
+    const [date, clock] = localStamp(t, s.timezone).split(' ');
+    if (date < s.start) {
+      const startMs = msForLocalStamp(`${s.start} 00:00`, s.timezone);
+      t = startMs > t ? startMs : t + 60000;
+      continue;
+    }
+    if (!intervalDayAllowed(s, date)) {
+      const nextMs = nextLocalMidnight(date, s.timezone);
+      t = nextMs > t ? nextMs : t + 60000;
+      continue;
+    }
+    if (!inHourWindow(s, clock)) {
+      let jump = null;
+      if (s.from < s.to) {
+        jump = clock < s.from ? msForLocalStamp(`${date} ${s.from}`, s.timezone) : nextLocalMidnight(date, s.timezone);
+      } else if (clock > s.to && clock < s.from) {
+        jump = msForLocalStamp(`${date} ${s.from}`, s.timezone);
+      }
+      t = jump && jump > t ? jump : t + 60000;
+      continue;
+    }
+    return t;
+  }
+  return null;
+}
+
 export function isJobDue(job, now = Date.now()) {
   const s = scheduleOf(job);
-  const [today, clock] = localStamp(now, s.timezone).split(' ');
   if (!s.times) {
-    if (today < s.start) return false;
-    if (s.weekdays && !s.weekdays.includes(weekdayOf(dayNumber(today)))) return false;
-    if (s.from && !(s.from < s.to ? clock >= s.from && clock <= s.to : clock >= s.from || clock <= s.to)) return false;
-    const intervalMs = s.every * (s.unit === 'hours' ? 60 : 1) * 60 * 1000;
-    return now - (job.lastRunAt ? Date.parse(job.lastRunAt) : 0) >= intervalMs;
+    if (!intervalConstraintsMet(s, now)) return false;
+    const last = lastIntervalRunMs(job);
+    if (!Number.isFinite(last)) return false;
+    return now - last >= intervalMs(s);
   }
   // Due when a scheduled time has passed since the job last started, or since it was created, edited or resumed.
   // Several missed times, such as while the computer slept, lead to one catch-up run.
+  const [today, clock] = localStamp(now, s.timezone).split(' ');
   const since = localStamp(
     Math.max(Date.parse(job.lastStartedAt) || 0, Date.parse(job.scheduledAt || job.createdAt) || 0),
     s.timezone
@@ -213,10 +285,18 @@ export function isJobDue(job, now = Date.now()) {
   return false;
 }
 
-/** The next clock-time run as "YYYY-MM-DD HH:MM" in the job's timezone, or null for minutes and hours. */
+/** The next run as "YYYY-MM-DD HH:MM" in the job's timezone, or null when the job is paused. */
 export function nextRun(job, now = Date.now()) {
   const s = scheduleOf(job);
-  if (!s.times || job.enabled === false) return null;
+  if (job.enabled === false) return null;
+  if (!s.times) {
+    const last = lastIntervalRunMs(job);
+    if (!Number.isFinite(last)) return null;
+    const dueAfter = job.lastRunAt ? last + intervalMs(s) : now;
+    const fromMs = Math.max(now, dueAfter);
+    const nextMs = nextIntervalEligibleMs(s, fromMs);
+    return nextMs == null ? null : localStamp(nextMs, s.timezone);
+  }
   const [today, clock] = localStamp(now, s.timezone).split(' ');
   const first = Math.max(dayNumber(today), dayNumber(s.start));
   const span = 62 + s.every * { days: 1, weeks: 7, months: 31 }[s.unit];
