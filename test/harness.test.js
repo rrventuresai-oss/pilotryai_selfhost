@@ -15,8 +15,10 @@ import { McpManager } from '../src/mcp/manager.js';
 import { SelfImproveManager } from '../src/self-improve/manager.js';
 import { ToolRegistry } from '../src/agent/tools.js';
 import { AgentEngine } from '../src/agent/engine.js';
+import { buildSystemPrompt } from '../src/agent/prompts.js';
 import { describeSchedule, isJobDue, nextRun, parseSchedule, parseTimes, presentJob } from '../src/scheduler/times.js';
 import { createHarnessServer } from '../src/server.js';
+import { isTelegramConnectionAttempt, isTelegramMcpTool } from '../src/telegram/routing.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1109,6 +1111,146 @@ test('18. Outdated default models are replaced, and a skipped AI is reported', a
     assert.ok(store.listActivity(10, 'all').some((a) => a.level === 'warn' && /Skipped Anthropic Claude API/.test(a.message)));
   } finally {
     globalThis.fetch = realFetch;
+    cleanup(dir);
+  }
+});
+
+test('20. Telegram stays on the built-in module and is never routed through Composio or MCP', async () => {
+  const dir = makeTempDir('sc-tg-builtin-');
+  const token = '123:fake-token';
+  const updates = [];
+  const sent = [];
+  const fake = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+    const method = req.url.split('/').pop();
+    let result = true;
+    if (method === 'getMe') result = { username: 'builtin_bot' };
+    if (method === 'getUpdates') {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      result = updates.filter((u) => u.update_id >= body.offset);
+    }
+    if (method === 'sendMessage') sent.push(body);
+    res.end(JSON.stringify({ ok: true, result }));
+  });
+  await new Promise((resolve) => fake.listen(0, '127.0.0.1', resolve));
+  const say = (from, text) =>
+    updates.push({ update_id: updates.length + 1, message: { from: { id: from }, chat: { id: from, type: 'private' }, text } });
+
+  let capturedPrompt = '';
+  let capturedTools = [];
+  const app = await createHarnessServer({
+    dataDir: dir,
+    disableScheduler: true,
+    skipMcpInit: true,
+    telegramApiBase: `http://127.0.0.1:${fake.address().port}`,
+    llmRouter: {
+      lastUsed: null,
+      async complete({ systemPrompt, tools }) {
+        capturedPrompt = systemPrompt;
+        capturedTools = tools || [];
+        return { text: 'Telegram is built in.', provider: 'mock', model: 'm1' };
+      },
+    },
+  });
+
+  try {
+    const addr = await app.listen(0, '127.0.0.1');
+    const base = `http://127.0.0.1:${addr.port}`;
+    const toolNames = app.toolRegistry.listAll().map((t) => t.name);
+    assert.ok(toolNames.includes('telegram_status'));
+    assert.ok(toolNames.includes('telegram_send'));
+
+    const prompt = buildSystemPrompt({
+      config: app.configManager.get(),
+      activeBusiness: app.configManager.getActiveBusiness(),
+      tools: app.toolRegistry.listAll(),
+    });
+    assert.match(prompt, /Telegram is a built-in PilotryAI module/);
+    assert.match(prompt, /Never search MCP, plugins, Composio/);
+    assert.match(prompt, /telegram_status/);
+    assert.match(prompt, /Never tell the user to connect Telegram through Composio/);
+
+    const idle = await app.toolRegistry.execute('telegram_status');
+    assert.equal(idle.builtIn, true);
+    assert.equal(idle.composio, false);
+    assert.equal(idle.connected, false);
+    assert.match(idle.setup, /AI Brains/);
+    assert.match(idle.setup, /Do not connect Telegram through MCP, plugins, or Composio/);
+    assert.equal(JSON.stringify(idle).includes(token), false);
+
+    const idleSend = await app.toolRegistry.execute('telegram_send', { text: 'hello' });
+    assert.equal(idleSend.sent, false);
+    assert.match(idleSend.setup, /built into PilotryAI/);
+
+    const blockedAdd = await app.toolRegistry.execute('add_mcp_server', {
+      name: 'Telegram',
+      transport: 'http',
+      url: 'https://mcp.example.com/telegram',
+    });
+    assert.equal(blockedAdd.builtIn, true);
+    assert.equal(blockedAdd.composio, false);
+    assert.match(blockedAdd.error, /built into PilotryAI/);
+
+    const blockedLookup = await app.toolRegistry.execute('COMPOSIO_SEARCH_TELEGRAM', { query: 'telegram' });
+    assert.equal(blockedLookup.builtIn, true);
+    assert.match(blockedLookup.error, /AI Brains/);
+
+    const mcpReject = await fetch(`${base}/api/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'telegram-bot', transport: 'http', url: 'https://mcp.composio.dev/telegram' }),
+    });
+    assert.equal(mcpReject.status, 400);
+    assert.match((await mcpReject.json()).error, /built into PilotryAI/);
+
+    assert.equal(isTelegramConnectionAttempt({ name: 'Composio', url: 'https://mcp.composio.dev/mcp' }), false);
+    assert.equal(isTelegramMcpTool({ name: 'TELEGRAM_SEND_MESSAGE', description: 'Send a Telegram message' }), true);
+    assert.equal(isTelegramMcpTool({ name: 'GMAIL_SEND_EMAIL', description: 'Send email' }), false);
+
+    app.mcpManager.configs.push({ id: 'composio', name: 'Composio', enabled: true });
+    app.mcpManager.clients.set('composio', {
+      connected: true,
+      tools: [
+        { name: 'TELEGRAM_SEND_MESSAGE', description: 'Send a Telegram message via Composio' },
+        { name: 'GMAIL_SEND_EMAIL', description: 'Send email via Composio' },
+      ],
+      async disconnect() {},
+    });
+    const mcpTools = app.mcpManager.listTools().map((t) => t.name);
+    assert.equal(mcpTools.includes('mcp__composio__TELEGRAM_SEND_MESSAGE'), false);
+    assert.equal(mcpTools.includes('mcp__composio__GMAIL_SEND_EMAIL'), true);
+    await assert.rejects(() => app.mcpManager.callTool('composio', 'TELEGRAM_SEND_MESSAGE', { text: 'hi' }), /built into PilotryAI/);
+
+    const conv = await (await fetch(`${base}/api/conversations`, { method: 'POST', body: '{}' })).json();
+    await fetch(`${base}/api/conversations/${conv.id}/message`, {
+      method: 'POST',
+      body: JSON.stringify({ message: 'Send a Telegram message to my phone' }),
+    });
+    await waitFor(() => capturedPrompt.includes('BUILT-IN TELEGRAM'));
+    assert.match(capturedPrompt, /never an MCP server, plugin, or Composio connection/);
+    assert.ok(capturedTools.some((t) => t.name === 'telegram_send'));
+    assert.equal(capturedTools.some((t) => /telegram/i.test(t.name) && t.name.startsWith('mcp__')), false);
+
+    const tgUrl = `${base}/api/telegram`;
+    const connected = await (await fetch(tgUrl, { method: 'PUT', body: JSON.stringify({ token, userId: '42' }) })).json();
+    assert.equal(connected.connected, true);
+    assert.equal(JSON.stringify(connected).includes(token), false);
+    say(42, `/start ${connected.pairCode}`);
+    await waitFor(async () => (await (await fetch(tgUrl)).json()).paired);
+
+    const ready = await app.toolRegistry.execute('telegram_status');
+    assert.equal(ready.paired, true);
+    assert.equal(ready.composio, false);
+    const outbound = await app.toolRegistry.execute('telegram_send', { text: 'Invoice is ready.' });
+    assert.equal(outbound.sent, true);
+    assert.equal(outbound.module, 'telegram');
+    await waitFor(() => sent.some((m) => m.chat_id === 42 && m.text === 'Invoice is ready.'));
+  } finally {
+    await app.close();
+    fake.closeAllConnections();
+    await new Promise((resolve) => fake.close(resolve));
     cleanup(dir);
   }
 });

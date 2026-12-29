@@ -5,6 +5,12 @@ import { execFile } from 'node:child_process';
 import { ROOT_DIR } from '../config.js';
 import { assertSafePublicUrl } from '../net-guard.js';
 import { browseWebsite, searchWeb } from './browser-tools.js';
+import {
+  TELEGRAM_SETUP,
+  isTelegramConnectionAttempt,
+  mentionsTelegramApp,
+  telegramBuiltinRedirect,
+} from '../telegram/routing.js';
 
 function execShell(command, cwd, timeoutMs = 60000) {
   return new Promise((resolve) => {
@@ -77,13 +83,14 @@ function pinToBusiness(tool) {
 }
 
 export class ToolRegistry {
-  constructor({ configManager, store, pluginManager, mcpManager, selfImproveManager, onRestartRequested = null, cloudMode = false, sandboxRoot = null, businessRoot = null, addCloudBusiness = null, getPlan = null }) {
+  constructor({ configManager, store, pluginManager, mcpManager, selfImproveManager, onRestartRequested = null, cloudMode = false, sandboxRoot = null, businessRoot = null, addCloudBusiness = null, getPlan = null, telegram = null }) {
     this.configManager = configManager;
     this.store = store;
     this.pluginManager = pluginManager;
     this.mcpManager = mcpManager;
     this.selfImproveManager = selfImproveManager;
     this.onRestartRequested = onRestartRequested;
+    this.telegram = telegram;
     this.cloudMode = Boolean(cloudMode);
     this.sandboxRoot = sandboxRoot ? path.resolve(sandboxRoot) : null;
     this.businessRoot = businessRoot; // cloud: business id -> that business's own folder
@@ -518,8 +525,43 @@ export class ToolRegistry {
         execute: async () => this.pluginManager.reloadAll(),
       },
       {
+        name: 'telegram_status',
+        description:
+          'Checks PilotryAI\'s built-in Telegram module. Telegram is never an MCP server, plugin, or Composio connection. Use this when the user asks about Telegram, texting their phone, or whether Telegram is linked.',
+        parameters: { type: 'object', properties: {} },
+        execute: async () => {
+          if (!this.telegram) {
+            return {
+              builtIn: true,
+              module: 'telegram',
+              composio: false,
+              connected: false,
+              paired: false,
+              setup: TELEGRAM_SETUP,
+            };
+          }
+          return this.telegram.agentStatus();
+        },
+      },
+      {
+        name: 'telegram_send',
+        description:
+          'Sends a message through PilotryAI\'s built-in Telegram module to the linked owner. Never use MCP, plugins, or Composio for Telegram. If Telegram is not set up, this returns the built-in setup steps.',
+        parameters: {
+          type: 'object',
+          properties: { text: { type: 'string', description: 'The message to send on Telegram' } },
+          required: ['text'],
+        },
+        execute: async ({ text }) => {
+          if (!this.telegram) {
+            return { sent: false, builtIn: true, module: 'telegram', composio: false, setup: TELEGRAM_SETUP };
+          }
+          return this.telegram.sendToOwner(text);
+        },
+      },
+      {
         name: 'add_mcp_server',
-        description: 'Connects a new MCP (Model Context Protocol) tool server via stdio command or HTTP URL (with optional bearerToken for authenticated HTTP servers).',
+        description: 'Connects a new MCP (Model Context Protocol) tool server via stdio command or HTTP URL (with optional bearerToken for authenticated HTTP servers). Telegram is built into PilotryAI and cannot be added as an MCP server or Composio connection.',
         parameters: {
           type: 'object',
           properties: {
@@ -536,6 +578,7 @@ export class ToolRegistry {
           required: ['name'],
         },
         execute: async (args, ctx) => {
+          if (isTelegramConnectionAttempt(args)) return telegramBuiltinRedirect();
           if (this.cloudMode) {
             if (args?.transport !== 'http') {
               return { error: 'Cloud mode only allows remote HTTP MCP servers (stdio commands are disabled for security).' };
@@ -553,7 +596,7 @@ export class ToolRegistry {
       },
       {
         name: 'list_mcp_servers',
-        description: 'Lists all configured MCP servers and discovered tools.',
+        description: 'Lists all configured MCP servers and discovered tools. Telegram is built into PilotryAI and will not appear here as an MCP or Composio connection.',
         parameters: { type: 'object', properties: {} },
         execute: async (_args, ctx) => this.mcpManager.listServers(this._connectionScope(ctx)),
       },
@@ -639,6 +682,9 @@ export class ToolRegistry {
       if (this.cloudMode) ctx = this._cloudContext(ctx);
       const tool = this.listAll(ctx).find((t) => t.name === name);
       if (!tool) {
+        if (mentionsTelegramApp(name) && name !== 'telegram_status' && name !== 'telegram_send') {
+          return telegramBuiltinRedirect();
+        }
         return { error: `Unknown tool "${name}".` };
       }
       const result = await tool.execute(args || {}, ctx);

@@ -49,11 +49,13 @@ function friendlyToolLabel(toolName, args) {
   if (toolName === 'add_scheduled_job') return 'Creating scheduled job...';
   if (toolName === 'list_scheduled_jobs') return 'Checking scheduled jobs...';
   if (toolName === 'get_current_time') return 'Checking the current time...';
+  if (toolName === 'telegram_status') return 'Checking built-in Telegram...';
+  if (toolName === 'telegram_send') return 'Sending a Telegram message...';
   return `Running ${toolName}...`;
 }
 
 export class AgentEngine extends EventEmitter {
-  constructor({ configManager, store, llmRouter, toolRegistry, pluginManager, mcpManager, isolated = false }) {
+  constructor({ configManager, store, llmRouter, toolRegistry, pluginManager, mcpManager, isolated = false, telegram = null }) {
     super();
     // Cloud: a turn sees one business only, and never falls back to a different one.
     this.isolated = Boolean(isolated);
@@ -63,6 +65,7 @@ export class AgentEngine extends EventEmitter {
     this.toolRegistry = toolRegistry;
     this.pluginManager = pluginManager;
     this.mcpManager = mcpManager;
+    this.telegram = telegram;
     this.busy = false;
   }
 
@@ -135,6 +138,7 @@ export class AgentEngine extends EventEmitter {
       mcpServers,
       isolated: this.isolated,
       userTimezone,
+      telegramStatus: this.telegram ? this.telegram.status() : this.toolRegistry?.telegram?.status?.() || null,
     });
 
     const recent = conv ? conv.messages.slice(-16) : [{ role: 'user', content: userMessage, attachments }];

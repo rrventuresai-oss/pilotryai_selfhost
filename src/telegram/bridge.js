@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { atomicWriteJson, readJsonSafe } from '../config.js';
+import { TELEGRAM_SETUP } from './routing.js';
 
 const MAX_WRONG_CODES = 5;
 const newCode = () => crypto.randomBytes(4).toString('hex').toUpperCase();
@@ -41,6 +42,41 @@ export class TelegramBridge {
       pairCode: this.state.token && !this.state.ownerId ? this.pairCode : null,
       error: this.error,
     };
+  }
+
+  // Agent-facing status. Never includes the bot token.
+  agentStatus() {
+    const status = this.status();
+    let setup = TELEGRAM_SETUP;
+    if (status.connected && !status.paired) {
+      setup = `Telegram is connected as @${status.botUsername || 'your bot'}, but it is not paired yet. Open AI Brains and send the pairing code to the bot from user ID ${status.userId}.`;
+    } else if (status.paired) {
+      setup = 'Telegram is linked. Use telegram_send to message the owner on Telegram.';
+    }
+    return {
+      builtIn: true,
+      module: 'telegram',
+      composio: false,
+      ...status,
+      setup,
+    };
+  }
+
+  async sendToOwner(text) {
+    const status = this.agentStatus();
+    const message = String(text || '').trim();
+    if (!message) return { sent: false, ...status, error: 'Pass the Telegram message text.' };
+    if (!status.connected) return { sent: false, ...status };
+    if (!status.paired) return { sent: false, ...status };
+    const chatId = this.state.ownerId || this.state.userId;
+    await this._send(chatId, message);
+    this.store.logActivity({
+      level: 'info',
+      category: 'settings',
+      businessId: this.businessId,
+      message: 'Sent a Telegram message to the linked owner.',
+    });
+    return { sent: true, botUsername: status.botUsername, builtIn: true, module: 'telegram', composio: false };
   }
 
   _save() {
