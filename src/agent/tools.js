@@ -546,17 +546,17 @@ export class ToolRegistry {
       {
         name: 'telegram_send',
         description:
-          'Sends a message through PilotryAI\'s built-in Telegram module to the linked owner. Never use MCP, plugins, or Composio for Telegram. If Telegram is not set up, this returns the built-in setup steps.',
+          'Sends a message through PilotryAI\'s built-in Telegram module to the linked owner. Never use MCP, plugins, or Composio for Telegram. If Telegram is not set up, this returns the built-in setup steps. Write short plain conversational text: no HTML, Markdown, form labels, or internal IDs. Lead with what matters and use local time when you know it.',
         parameters: {
           type: 'object',
-          properties: { text: { type: 'string', description: 'The message to send on Telegram' } },
+          properties: { text: { type: 'string', description: 'Plain conversational message to send on Telegram. No HTML or Markdown.' } },
           required: ['text'],
         },
-        execute: async ({ text }) => {
+        execute: async ({ text }, ctx) => {
           if (!this.telegram) {
             return { sent: false, builtIn: true, module: 'telegram', composio: false, setup: TELEGRAM_SETUP };
           }
-          return this.telegram.sendToOwner(text);
+          return this.telegram.sendToOwner(text, { businessId: ctx?.businessId || null });
         },
       },
       {
