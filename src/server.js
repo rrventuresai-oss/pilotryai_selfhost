@@ -163,6 +163,7 @@ export async function createHarnessServer(options = {}) {
     store,
     agentEngine,
     onHeartbeat: (info) => broadcast({ type: 'heartbeat', ...info }),
+    getTelegram: () => telegram,
   });
 
   const telegram = new TelegramBridge({

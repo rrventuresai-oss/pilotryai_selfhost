@@ -1,11 +1,13 @@
 import { isJobDue } from './times.js';
+import { buildScheduledJobMessage, jobTimezone } from './job-message.js';
 
 export class AlwaysOnScheduler {
-  constructor({ configManager, store, agentEngine, onHeartbeat = null }) {
+  constructor({ configManager, store, agentEngine, onHeartbeat = null, getTelegram = null }) {
     this.configManager = configManager;
     this.store = store;
     this.agentEngine = agentEngine;
     this.onHeartbeat = onHeartbeat;
+    this.getTelegram = typeof getTelegram === 'function' ? getTelegram : () => null;
     this.timer = null;
     this.lastHeartbeatAt = null;
     this.lastSelfImproveAt = Date.now();
@@ -93,10 +95,18 @@ export class AlwaysOnScheduler {
     });
 
     try {
+      let recentTelegram = [];
+      try {
+        const bridge = this.getTelegram({ businessId: bizId });
+        recentTelegram = bridge?.recentOutbound?.(bizId) || [];
+      } catch {
+        recentTelegram = [];
+      }
       const res = await this.agentEngine.runTurn({
         conversationId: null,
         businessId: bizId,
-        userMessage: job.prompt,
+        userMessage: buildScheduledJobMessage(job, { recentTelegram }),
+        userTimezone: jobTimezone(job),
         taskType: job.taskType || 'operations',
         preferredProvider: 'auto',
         source: `job:${job.name}`,
@@ -104,14 +114,14 @@ export class AlwaysOnScheduler {
       this.store.updateJob(job.id, {
         lastRunAt: new Date().toISOString(),
         lastStatus: 'ok',
-        lastSummary: res.reply.slice(0, 300),
+        lastSummary: String(res.reply || '').slice(0, 2000),
       });
       return res;
     } catch (err) {
       this.store.updateJob(job.id, {
         lastRunAt: new Date().toISOString(),
         lastStatus: 'error',
-        lastSummary: err.message.slice(0, 300),
+        lastSummary: String(err.message || '').slice(0, 2000),
       });
       throw err;
     }

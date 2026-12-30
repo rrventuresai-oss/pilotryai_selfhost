@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { atomicWriteJson, readJsonSafe } from '../config.js';
+import { prepareTelegramText } from './format.js';
 import { TELEGRAM_SETUP } from './routing.js';
 
 const MAX_WRONG_CODES = 5;
+const MAX_RECENT_OUTBOUND = 8;
 const newCode = () => crypto.randomBytes(4).toString('hex').toUpperCase();
 
 export function splitMessage(text, max = 4000) {
@@ -25,6 +27,7 @@ export class TelegramBridge {
     // With a businessId (cloud) this bot only ever talks to that business. Without one it follows the active business.
     Object.assign(this, { store, configManager, agentEngine, apiBase, businessId });
     this.filePath = filePath || path.join(dataDir, 'telegram.json'); // holds the token; ignored by Git
+    this.outboundPath = this.filePath.replace(/\.json$/i, '') + '-outbound.json';
     this.state = readJsonSafe(this.filePath, {});
     this.pairCode = newCode();
     this.wrongCodes = 0;
@@ -62,18 +65,56 @@ export class TelegramBridge {
     };
   }
 
-  async sendToOwner(text) {
+  _scopeBusinessId(explicit = null) {
+    return explicit || this.businessId || this.configManager.getActiveBusiness()?.id || 'main-business';
+  }
+
+  _readOutbound() {
+    const list = readJsonSafe(this.outboundPath, []);
+    return Array.isArray(list) ? list : [];
+  }
+
+  // One shared bot follows the active business, so history is kept per business.
+  recentOutbound(businessId = null) {
+    const scope = this._scopeBusinessId(businessId);
+    return this._readOutbound().filter((item) => (item?.businessId || 'main-business') === scope);
+  }
+
+  _rememberOutbound(text, businessId) {
+    const scope = this._scopeBusinessId(businessId);
+    const next = this._readOutbound();
+    next.push({
+      at: new Date().toISOString(),
+      text: String(text || '').slice(0, 800),
+      businessId: scope,
+    });
+    const kept = [];
+    const counts = new Map();
+    for (let i = next.length - 1; i >= 0; i -= 1) {
+      const item = next[i];
+      const key = item?.businessId || 'main-business';
+      const n = counts.get(key) || 0;
+      if (n >= MAX_RECENT_OUTBOUND) continue;
+      counts.set(key, n + 1);
+      kept.push(item);
+    }
+    kept.reverse();
+    atomicWriteJson(this.outboundPath, kept);
+  }
+
+  async sendToOwner(text, { businessId = null } = {}) {
     const status = this.agentStatus();
     const message = String(text || '').trim();
     if (!message) return { sent: false, ...status, error: 'Pass the Telegram message text.' };
     if (!status.connected) return { sent: false, ...status };
     if (!status.paired) return { sent: false, ...status };
     const chatId = this.state.ownerId || this.state.userId;
-    await this._send(chatId, message);
+    const scope = this._scopeBusinessId(businessId);
+    await this._send(chatId, message, scope);
     this.store.logActivity({
       level: 'info',
       category: 'settings',
-      businessId: this.businessId,
+      businessId: scope,
       message: 'Sent a Telegram message to the linked owner.',
     });
     return { sent: true, botUsername: status.botUsername, builtIn: true, module: 'telegram', composio: false };
@@ -163,8 +204,11 @@ export class TelegramBridge {
     }
   }
 
-  async _send(chatId, text) {
-    for (const part of splitMessage(text)) await this._api('sendMessage', { chat_id: chatId, text: part });
+  async _send(chatId, text, businessId = null) {
+    // Always plain text: parse_mode would drop the message if a "<" or "&" is left unescaped.
+    const plain = prepareTelegramText(text) || '(No reply text.)';
+    for (const part of splitMessage(plain)) await this._api('sendMessage', { chat_id: chatId, text: part });
+    this._rememberOutbound(plain, businessId);
   }
 
   async _handle(msg) {
@@ -180,24 +224,24 @@ export class TelegramBridge {
         this.state.ownerId = msg.from.id;
         this._save();
         this.store.logActivity({ level: 'info', category: 'settings', businessId: this.businessId, message: 'Telegram is linked to your phone.' });
-        return this._send(chatId, "You're linked! Text me here anytime. Send /new to start a fresh chat.");
+        return this._send(chatId, "You're linked! Text me here anytime. Send /new to start a fresh chat.", this._scopeBusinessId());
       }
       if (code && ++this.wrongCodes >= MAX_WRONG_CODES) {
         this.pairCode = newCode();
         this.wrongCodes = 0;
       }
-      return this._send(chatId, 'Send the link code shown on the AI Brains page in PilotryAI.');
+      return this._send(chatId, 'Send the link code shown on the AI Brains page in PilotryAI.', this._scopeBusinessId());
     }
 
-    if (!text) return this._send(chatId, 'I can only read text messages here for now.');
-    if (text === '/start') return this._send(chatId, "I'm here. What do you need?");
+    const businessId = this._scopeBusinessId();
+    if (!text) return this._send(chatId, 'I can only read text messages here for now.', businessId);
+    if (text === '/start') return this._send(chatId, "I'm here. What do you need?", businessId);
     if (text === '/new') {
       this.state.conversationId = null;
       this._save();
-      return this._send(chatId, 'Fresh chat started. What do you need?');
+      return this._send(chatId, 'Fresh chat started. What do you need?', businessId);
     }
 
-    const businessId = this.businessId || this.configManager.getActiveBusiness().id;
     let conv = this.state.conversationId && this.store.getConversation(this.state.conversationId);
     if (!conv || conv.businessId !== businessId) {
       conv = this.store.createConversation(`Telegram: ${text.slice(0, 40)}`, businessId);
@@ -216,6 +260,6 @@ export class TelegramBridge {
     } finally {
       clearInterval(timer);
     }
-    return this._send(chatId, reply);
+    return this._send(chatId, reply, businessId);
   }
 }

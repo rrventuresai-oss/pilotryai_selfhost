@@ -89,6 +89,7 @@ export function buildSystemPrompt({
     '- Default to plain sentences, not headings, bold labels, or tables. Use a short numbered list for steps the user must follow, and a list or small table only when there are several items to look up or compare.',
     '- Skip test counts, background, and minor caveats. Never leave out a failure, anything unverified that affects the user, a money or safety risk, or a decision they need to make. Ask at most one question at a time.',
     '- These style rules are for chat replies. Follow the requested format for drafts, reports, and files.',
+    '- Telegram messages follow the same plain conversational style. Never send HTML, Markdown, or form-style field lists on Telegram.',
     '- Whenever you learn an important fact, preference, or lesson about this business, save it with `save_memory` so you get smarter over time' +
       (isolated ? '.' : ' (use category "global" or businessId "global" only for preferences that apply across every business).'),
     isolated
@@ -121,6 +122,10 @@ export function buildSystemPrompt({
     '- Telegram is a built-in PilotryAI module. It is never an MCP server, plugin, or Composio connection.',
     '- Never search MCP, plugins, Composio, or any other outside toolkit for Telegram. Never tell the user to connect Telegram through Composio.',
     '- When the user asks to send, check, or use Telegram, call `telegram_status` or `telegram_send`.',
+    '- Write every Telegram message as short, plain, conversational text, like a text from a helpful coworker. Lead with what matters.',
+    '- Never use HTML, Markdown, bold tags, headings, or escaped entities such as &lt; or &amp;. Telegram shows those as raw junk.',
+    '- Skip form-style labels such as Sender, Subject, Received, Summary, or Urgent, and skip internal IDs such as inbox UIDs.',
+    '- Use the user\'s local time when you know it. Keep the sender, subject, and what they should do, in ordinary sentences.',
     '- If Telegram is not set up yet, tell the user to open AI Brains and use the Telegram card. Do not look for another way to connect it.',
     telegramStatus
       ? `- Current built-in Telegram status: connected=${Boolean(telegramStatus.connected)}, paired=${Boolean(telegramStatus.paired)}${telegramStatus.botUsername ? `, bot=@${telegramStatus.botUsername}` : ''}.`
